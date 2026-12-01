@@ -99,7 +99,10 @@ for (const kind of Object.keys(samples)) {
     const byok = { type: 'streamable-http', url: `${storage.origin}/would-be-byok`, headers: [
       { name: 'Authorization', value: 'Bearer {key}', variables: { key: { isSecret: true } } },
     ] };
-    const entra = { type: 'streamable-http', url: `${storage.origin}/would-be-entra` };
+    const entra = { type: 'streamable-http', url: `${storage.origin}/would-be-entra`, headers: [
+      { name: 'Authorization', isRequired: true, isSecret: true, value: 'Bearer {access_token}',
+        variables: { access_token: { isRequired: true, isSecret: true, format: 'string' } } },
+    ] };
     const other = entry('test.other/Tool', { type: 'streamable-http', url: `${storage.origin}/would-be-other` });
     const primary = entry('test.example/Tool', byok);
     const duplicate = entry(primary.server.name, entra, true);
