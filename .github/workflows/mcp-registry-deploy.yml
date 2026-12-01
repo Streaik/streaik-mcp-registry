@@ -20,12 +20,6 @@ jobs:
         with:
           path: streaik-mcp-registry
 
-      - name: Checkout MCP catalog
-        uses: actions/checkout@v4
-        with:
-          repository: Streaik/streaik-mcp-catalog
-          path: streaik-mcp-catalog
-
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:

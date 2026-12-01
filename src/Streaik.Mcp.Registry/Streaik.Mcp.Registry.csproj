@@ -6,6 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <EmbeddedResource Include="../../../streaik-mcp-catalog/servers/*.json" LogicalName="Streaik.Mcp.Catalog.%(Filename)%(Extension)" />
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.30.1" />
   </ItemGroup>
 </Project>
