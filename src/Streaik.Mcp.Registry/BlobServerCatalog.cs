@@ -14,6 +14,7 @@ internal static class BlobServerCatalog
     private const int MaxTotalBytes = 8 * 1024 * 1024;
     private const int MaxFiles = 128;
     private const string ProtectedRemotes = "net.streaik/entra-protected-remotes";
+    private const string PublisherProvided = "io.modelcontextprotocol.registry/publisher-provided";
 
     internal static async Task<JsonObject> ReadAsync(BlobContainerClient container, ILogger logger, CancellationToken ct)
     {
@@ -105,6 +106,12 @@ internal static class BlobServerCatalog
         var incoming = added["server"]!.AsObject();
         var protectedUrls = Protected(server).ToHashSet(StringComparer.Ordinal);
         var incomingProtected = Protected(incoming).ToHashSet(StringComparer.Ordinal);
+        var oauth = OAuthHints(server) ?? new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var (url, hint) in OAuthHints(incoming) ?? [])
+        {
+            if (oauth.TryGetValue(url, out var previousHint) && !JsonNode.DeepEquals(previousHint, hint)) return false;
+            oauth[url] = hint;
+        }
         var published = Remotes(server).ToList();
         foreach (var remote in Remotes(incoming))
         {
@@ -122,6 +129,19 @@ internal static class BlobServerCatalog
             if (server["_meta"] is not JsonObject meta) server["_meta"] = meta = new JsonObject();
             meta[ProtectedRemotes] = new JsonArray(protectedUrls.Order(StringComparer.Ordinal).Select(url => (JsonNode?)JsonValue.Create(url)).ToArray());
         }
+        if (oauth.Count != 0)
+        {
+            if (server["_meta"] is not JsonObject meta) server["_meta"] = meta = new JsonObject();
+            if (meta[PublisherProvided] is not JsonObject publisher) meta[PublisherProvided] = publisher = new JsonObject();
+            var authentication = oauth.Count == 1 ? oauth.Values.Single().DeepClone().AsObject() : new JsonObject
+            {
+                ["remotes"] = new JsonArray(oauth.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                    .Select(pair => pair.Value.DeepClone()).ToArray()),
+            };
+            authentication["type"] = "oauth2";
+            authentication["flow"] = "authorization_code";
+            publisher["authentication"] = authentication;
+        }
         return true;
     }
 
@@ -129,9 +149,43 @@ internal static class BlobServerCatalog
     {
         var copy = item.DeepClone().AsObject();
         var server = copy["server"]!.AsObject();
+        var hasOAuthHints = OAuthHints(server) is not null;
         server.Remove("remotes");
-        if (server["_meta"] is JsonObject meta && meta.Remove(ProtectedRemotes) && meta.Count == 0) server.Remove("_meta");
+        if (server["_meta"] is JsonObject meta)
+        {
+            var stripped = meta.Remove(ProtectedRemotes);
+            if (hasOAuthHints && meta[PublisherProvided] is JsonObject publisher)
+            {
+                stripped = publisher.Remove("authentication") || stripped;
+                if (publisher.Count == 0) meta.Remove(PublisherProvided);
+            }
+            if (stripped && meta.Count == 0) server.Remove("_meta");
+        }
         return copy;
+    }
+
+    // Only merge our explicitly resource-bound shape. Other publishers' authentication objects remain opaque.
+    private static Dictionary<string, JsonObject>? OAuthHints(JsonObject server)
+    {
+        if (server["_meta"] is not JsonObject meta || meta[PublisherProvided] is not JsonObject publisher ||
+            publisher["authentication"] is not JsonObject authentication || Text(authentication["type"]) != "oauth2" ||
+            Text(authentication["flow"]) != "authorization_code") return null;
+        var remotes = Remotes(server).Where(remote => Text(remote["type"]) == "streamable-http")
+            .Select(remote => Text(remote["url"])).ToHashSet(StringComparer.Ordinal);
+        var hints = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        bool Add(JsonObject candidate, int count)
+        {
+            if (candidate.Count != count || Text(candidate["resource"]) is not { } resource || !remotes.Contains(resource) ||
+                Text(candidate["resourceMetadataUrl"]) is not { } resourceMetadataUrl || Text(candidate["discoveryUrl"]) is not { } discoveryUrl)
+                return false;
+            return hints.TryAdd(resource, new JsonObject
+            {
+                ["resource"] = resource, ["resourceMetadataUrl"] = resourceMetadataUrl, ["discoveryUrl"] = discoveryUrl,
+            });
+        }
+        if (authentication is { Count: 3 } && authentication["remotes"] is JsonArray { Count: > 0 } multiple)
+            return multiple.All(node => node is JsonObject hint && Add(hint, 3)) ? hints : null;
+        return Add(authentication, 5) ? hints : null;
     }
 
     private static IEnumerable<JsonObject> Remotes(JsonObject server) => (server["remotes"] as JsonArray)?.OfType<JsonObject>() ?? [];

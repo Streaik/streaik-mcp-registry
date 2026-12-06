@@ -134,6 +134,29 @@ test('missing connection string returns unavailable instead of an empty catalog'
   assert.equal((await fetch(`${origin}/v0.1/servers`)).status, 503);
 });
 
+test('publisher OAuth hints stay bound to their remotes when snapshots merge', async t => {
+  const storage = await blobStorage(t);
+  const publisher = 'io.modelcontextprotocol.registry/publisher-provided';
+  const auth = { type: 'oauth2', flow: 'authorization_code' };
+  const hint = (path, profile) => ({ resource: `https://mcp.example.test/team/${path}`,
+    resourceMetadataUrl: `https://mcp.example.test/.well-known/oauth-protected-resource/team/${path}`,
+    discoveryUrl: `https://mcp.example.test/.well-known/oauth-authorization-server/team/oauth/${profile}` });
+  const a = hint('graph', 'default'), b = hint('images', 'images');
+  const snapshot = (hint, protectedRemote = true) => {
+    const item = entry('test.example/Tool', { type: 'streamable-http', url: hint.resource }, protectedRemote);
+    (item.server._meta ??= {})[publisher] = { brand: { displayName: 'Fixture' }, ...(protectedRemote && { authentication: { ...auth, ...hint } }) };
+    return item;
+  };
+  storage.files.set('admin/a.json', write(snapshot(a), entry('test.example/Other', { type: 'streamable-http', url: b.resource })));
+  storage.files.set('admin/b.json', write(snapshot(b), snapshot(hint('public', 'default'), false)));
+  storage.files.set('admin/c.json', write(snapshot({ ...a, discoveryUrl: b.discoveryUrl })));
+  const result = await listing(await registry(t, 'NoAuth', storage.connection));
+  const tool = result.servers.find(({ server }) => server.name === 'test.example/Tool').server;
+  assert.equal(tool.remotes.length, 3);
+  assert.deepEqual(tool._meta[marker], [a.resource, b.resource]);
+  assert.deepEqual(tool._meta[publisher], { brand: { displayName: 'Fixture' }, authentication: { ...auth, remotes: [a, b] } });
+});
+
 test('runtime discovery can be imported byte-for-byte', { skip: !process.env.MCP_ROUNDTRIP_URL }, async t => {
   const runtime = await fetch(process.env.MCP_ROUNDTRIP_URL);
   assert.equal(runtime.status, 200);
