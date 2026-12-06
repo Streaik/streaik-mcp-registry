@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Streaik.Mcp.Registry.EntraAuth/Streaik.Mcp.Registry.EntraAuth.csproj" />
+    <Project Path="samples/Streaik.Mcp.Registry.NoAuth/Streaik.Mcp.Registry.NoAuth.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Streaik.Mcp.Registry/Streaik.Mcp.Registry.csproj" />
+  </Folder>
+</Solution>
