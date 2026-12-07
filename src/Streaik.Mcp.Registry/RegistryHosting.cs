@@ -11,7 +11,10 @@ namespace Streaik.Mcp.Registry;
 
 public static class RegistryHosting
 {
-    public static RouteHandlerBuilder MapStreaikMcpRegistry(this IEndpointRouteBuilder endpoints)
+    public static RouteHandlerBuilder MapStreaikMcpRegistry(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapStreaikMcpRegistry("/v0.1/servers");
+
+    public static RouteHandlerBuilder MapStreaikMcpRegistry(this IEndpointRouteBuilder endpoints, string route)
     {
         var configuration = endpoints.ServiceProvider.GetRequiredService<IConfiguration>();
         var logger = endpoints.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Streaik.Mcp.Registry");
@@ -22,7 +25,7 @@ public static class RegistryHosting
         var container = string.IsNullOrWhiteSpace(connection) ? null : new BlobContainerClient(connection,
             configuration["Storage:Container"] ?? "mcp-registry", options);
 
-        return endpoints.MapGet("/v0.1/servers", async (HttpContext context) =>
+        return endpoints.MapGet(route, async (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (container is null) return Unavailable();
